@@ -1,6 +1,6 @@
 const {test} = require('node:test');
 const assert = require('node:assert/strict');
-const {openSession} = require('../scripts/ezviz-api.cjs');
+const {openSession, diagnoseDevice} = require('../scripts/ezviz-api.cjs');
 const {createServer} = require('../scripts/server.cjs');
 const {createSessionCache, expiryMs} = require('../scripts/session-cache.cjs');
 const ok = data => ({ok:true,json:async()=>({code:'200',data})});
@@ -82,5 +82,44 @@ test('auto session endpoint is same-origin, no-store, caches and never returns s
     }
     assert.equal(tokens,1);
     assert.equal((await fetch(base+'/.env')).status,404);
+  }finally{await new Promise(resolve=>server.close(resolve))}
+});
+
+test('diagnostics distinguishes device membership, empty camera list and channel zero without leaking secrets',async()=>{
+  const requests=[];
+  const result=await diagnoseDevice({accessToken:'PRIVATE-TOKEN',deviceSerial:'PRIVATE-SERIAL',channelNo:1},async(url,options)=>{
+    requests.push([url,Object.fromEntries(options.body)]);
+    if(url.endsWith('/device/list'))return {status:200,...ok([{deviceSerial:'PRIVATE-SERIAL',deviceName:'PRIVATE-NAME'}])};
+    if(url.endsWith('/device/camera/list'))return {status:200,...ok([{deviceSerial:'PRIVATE-SERIAL',channelNo:0,verifyCode:'PRIVATE-CODE'},{deviceSerial:'PRIVATE-SERIAL',channelNo:null}])};
+    return {status:200,...ok([])};
+  });
+  assert.equal(result.probes[0].selectedDeviceRecords,1);
+  assert.equal(result.probes[1].records,0);
+  assert.deepEqual(result.probes[2].channels,[0]);
+  assert.equal(result.probes[2].invalidChannelRecords,1);
+  assert.equal(result.probes[2].selectedChannelFound,false);
+  assert.equal(requests.find(x=>x[0].endsWith('/device/camera/list'))[1].deviceSerial,'PRIVATE-SERIAL');
+  assert.doesNotMatch(JSON.stringify(result),/PRIVATE/);
+});
+test('diagnostics preserves HTTP and API codes without echoing upstream messages',async()=>{
+  const result=await diagnoseDevice({accessToken:'secret',deviceSerial:'TEST',channelNo:1},async()=>({
+    status:403,ok:false,json:async()=>({meta:{code:20032,message:'PRIVATE-MESSAGE'}})
+  }));
+  assert.ok(result.probes.every(p=>p.httpStatus===403 && p.apiCode===20032 && p.result==='api-error'));
+  assert.doesNotMatch(JSON.stringify(result),/PRIVATE/);
+});
+test('diagnostics endpoint rejects wrong origins and uses the caller token for fixed read-only APIs',async()=>{
+  const server=createServer({port:0,fetcher:async(url,opts)=>{
+    assert.match(url,/^https:\/\/ieuopen\.ezvizlife\.com\/api\/lapp\/(?:device\/list|camera\/list|device\/camera\/list)$/);
+    assert.equal(opts.body.get('accessToken'),'test-token');
+    return {status:200,...ok([])};
+  }});
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+  try {
+    const base='http://127.0.0.1:'+server.address().port,url=base+'/api/diagnostics';
+    const options={method:'POST',headers:{origin:base,'content-type':'application/json'},body:JSON.stringify({accessToken:'test-token',deviceSerial:'TEST',channelNo:1})};
+    assert.equal((await fetch(url,{...options,headers:{...options.headers,origin:'https://evil.invalid'}})).status,403);
+    const res=await fetch(url,options);assert.equal(res.status,200);assert.equal(res.headers.get('cache-control'),'no-store');
+    const body=await res.text();assert.doesNotMatch(body,/test-token/);assert.equal(JSON.parse(body).probes.length,3);
   }finally{await new Promise(resolve=>server.close(resolve))}
 });

@@ -65,6 +65,9 @@
   </div>
   <p id="status" role="status">Not connected</p>
   <h2>Diagnostics</h2>
+  <button id="deviceDiagnostics" type="button">Device Diagnostics</button>
+  <p>Checks whether the signed-in token can list the selected device and its channels. No stream or device settings are changed. Copy only the report below, not raw browser console output.</p>
+  <pre id="deviceReport" aria-live="polite">Not run yet.</pre>
   <button id="clear" type="button">Clear log</button>
   <pre id="log" aria-live="polite"></pre>
   <p>Actual success means a person at the outdoor station hears your voice. SDK return values alone do not prove this.</p>

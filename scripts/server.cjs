@@ -2,7 +2,7 @@
 const http = require('node:http');
 const fs = require('node:fs/promises');
 const path = require('node:path');
-const {openSession, ApiError} = require('./ezviz-api.cjs');
+const {openSession, ApiError, diagnoseDevice} = require('./ezviz-api.cjs');
 const {createSessionCache} = require('./session-cache.cjs');
 const root = path.resolve(__dirname, '../public');
 const types = {'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.mjs':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.json':'application/json','.wasm':'application/wasm','.svg':'image/svg+xml','.png':'image/png','.jpg':'image/jpeg','.jpeg':'image/jpeg','.gif':'image/gif','.woff':'font/woff','.woff2':'font/woff2','.mp3':'audio/mpeg','.wav':'audio/wav'};
@@ -20,7 +20,7 @@ async function readJson(req) {
 }
 function createServer({fetcher = fetch, publicOrigin = process.env.APP_ORIGIN || '', port = Number(process.env.PORT || 8080), credentials = {appKey:process.env.EZVIZ_APP_KEY || '', appSecret:process.env.EZVIZ_APP_SECRET || ''}, now = Date.now} = {}) {
   const autoSession = createSessionCache({credentials,fetcher,now});
-  let inFlight = false;
+  let inFlight = false, diagnosticInFlight = false;
   return http.createServer(async (req,res) => {
     const actualPort = port || req.socket.localPort;
     const allowedOrigins = new Set([`http://localhost:${actualPort}`, `http://127.0.0.1:${actualPort}`, ...(publicOrigin ? [new URL(publicOrigin).origin] : [])]);
@@ -35,6 +35,21 @@ function createServer({fetcher = fetch, publicOrigin = process.env.APP_ORIGIN ||
           await Promise.all(['index.html', 'vendor/ezuikit.js', 'vendor/ezuikit_static'].map(name => fs.access(path.join(root, name))));
           return send(res,200,{status:'ok'});
         } catch { return send(res,503,{status:'unavailable'}); }
+      }
+      if (req.url === '/api/diagnostics') {
+        if (req.method !== 'POST') return send(res,405,{error:'POST required'});
+        if (!allowedOrigins.has(req.headers.origin) || new URL(req.headers.origin).host !== req.headers.host || !/^application\/json(?:;|$)/i.test(req.headers['content-type'] || '')) return send(res,403,{error:'Same-origin JSON requests only'});
+        if (diagnosticInFlight) return send(res,429,{error:'Diagnostics already running'});
+        let input;
+        try { input = await readJson(req); } catch { return send(res,400,{error:'Invalid JSON'}); }
+        if (typeof input?.accessToken !== 'string' || !input.accessToken.trim() || input.accessToken.length > 4096 ||
+            typeof input.deviceSerial !== 'string' || !/^[A-Za-z0-9-]{1,50}$/.test(input.deviceSerial) ||
+            !Number.isInteger(input.channelNo) || input.channelNo < 0 || input.channelNo > 65535) return send(res,400,{error:'Valid token, serial and channel required'});
+        if (diagnosticInFlight) return send(res,429,{error:'Diagnostics already running'});
+        diagnosticInFlight = true;
+        try { return send(res,200,await diagnoseDevice(input,fetcher)); }
+        catch { return send(res,502,{error:'Device diagnostics failed'}); }
+        finally { diagnosticInFlight = false; }
       }
       if (req.url === '/api/session/auto') {
         if (req.method !== 'POST') return send(res,405,{error:'POST required'});
