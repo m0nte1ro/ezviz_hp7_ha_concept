@@ -9,10 +9,12 @@ Requirements: Docker Engine or Docker Desktop with Docker Compose v2 and an inte
 ```sh
 git clone -b dev https://github.com/m0nte1ro/ezviz_hp7_ha_concept.git
 cd ezviz_hp7_ha_concept
+cp .env.example .env
+# Edit .env: set EZVIZ_APP_KEY and EZVIZ_APP_SECRET
 docker compose up --build -d
 ```
 
-Open **http://localhost:8080**. If your Compose alias is `dc`, use `dc up --build -d`. The image builds the real pinned SDK and decoder assets, runs Node as an unprivileged user, and includes a healthcheck. No installation/download of npm dependencies occurs at container startup. The published port binds to the host loopback only; credentials are not required at build time or saved to volumes. The SDK still needs internet access to EZVIZ at runtime.
+Open **http://localhost:8080**. If your Compose alias is `dc`, use `dc up --build -d`. The image builds the real pinned SDK and decoder assets, runs Node as an unprivileged user, and includes a healthcheck. No installation/download of npm dependencies occurs at container startup. The published port binds to the host loopback only; credentials are not required at build time or saved to volumes. The optional ignored local .env supplies credentials at runtime. The SDK still needs internet access to EZVIZ at runtime.
 
 ```sh
 docker compose ps
@@ -37,12 +39,27 @@ Open **http://localhost:8080**. The first run downloads the pinned real `ezuikit
 ## Use
 
 1. Obtain your AppKey and AppSecret in the [EU EZVIZ Open Platform console](https://ieuopen.ezviz.com/console/home.html). Authorize the HP7 under your developer account. This is not the consumer app email/password; Open Platform terms, quotas and device authorization apply. Do not remove/rebind your device just for this test.
-2. Enter both values in the browser and select **Sign in and find cameras**. The server calls the real EU `/api/lapp/token/get` and `/api/lapp/camera/list` endpoints. Select the HP7 channel (one camera auto-selects). If discovery is empty, enter its authorized serial and channel manually.
+2. Configure `EZVIZ_APP_KEY` and `EZVIZ_APP_SECRET` in `.env` for Compose. On page load, the app automatically signs in and lists cameras. If not configured or automatic sign-in fails, enter both values in the browser and select **Sign in and find cameras**. The server calls the real EU `/api/lapp/token/get` and `/api/lapp/camera/list` endpoints. Select the HP7 channel (one camera auto-selects). If discovery is empty, enter its authorized serial and channel manually.
 3. Enter the device verification/encryption code if required. Leave encryption enabled. **Connect** initializes the real SDK with the generated EU EZOPEN live URL, then press Play if needed and Enable sound.
 4. Press **Start talk**, grant microphone access, and have someone at the HP7 confirm they hear you. Press Stop talk, then Disconnect. Try with no incoming ring first; repeat after ringing and dismissing the app call. SDK events do not prove physical audio output.
 5. The advanced section supports an existing Open Platform access token and an explicit EZOPEN URL if discovery/URL generation needs troubleshooting. Use Disconnect before reconnecting.
 
-The app keeps credentials only in memory (no localStorage, cookies or credential files). AppSecret is posted to the same-origin local backend and never returned. The SDK necessarily receives the access token and live URL. The diagnostic log omits arbitrary SDK messages and credentials; the vendor SDK itself can transmit/log data. Do not share raw browser/network logs. Tokens are obtained once per sign-in, reused during that page session; sign in again on expiry.
+### Persistent automatic sign-in
+
+For an existing checkout, pull the new dev branch, copy `.env.example` to `.env` only if you do not already have one, and edit these values:
+
+```dotenv
+EZVIZ_APP_KEY=your_app_key
+EZVIZ_APP_SECRET=your_app_secret
+```
+
+Run `docker compose up --build -d` to apply changes. Restrict .env to your user (on Linux: `chmod 600 .env`). Never commit the file or share `docker inspect` / `docker compose config` output. The file is ignored by Git and excluded from the Docker build. Docker administrators can inspect runtime environment variables; this is a private single-user test service, not a multi-user authentication system.
+
+For native Node, export those environment variables before `npm start` (or use `node --env-file=.env scripts/start.cjs` after dependencies have been installed). Compose reads .env automatically. No dependency or secret is bundled into the image.
+
+The backend caches the session/token in memory, coalesces concurrent renewal requests and obtains a fresh token when a page loads or a new connection is made within 60 seconds of expiry. Reloading the browser or restarting the container no longer requires entering the AppKey/AppSecret. A currently active SDK player is not interrupted; disconnect/reconnect if its token expires mid-session. The manual fallback is still page-session only. Device verification codes are still entered manually.
+
+The AppSecret is never returned to the browser. The SDK necessarily receives the access token and live URL. Tokens are not stored in localStorage/cookies. The diagnostic log omits arbitrary SDK messages and credentials; the vendor SDK itself can transmit/log data. Do not share raw browser/network logs. Anyone who can reach the trusted app origin can request the configured token, so keep the service on loopback or behind authenticated HTTPS access; do not make it public.
 
 ## iPhone / remote
 
