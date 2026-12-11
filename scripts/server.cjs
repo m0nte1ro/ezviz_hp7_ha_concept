@@ -28,6 +28,12 @@ function createServer({fetcher = fetch, publicOrigin = process.env.APP_ORIGIN ||
     res.setHeader('Cache-Control','no-store');
     if (!allowedHosts.has(req.headers.host)) return send(res,403,{error:'Unrecognized host; configure APP_ORIGIN for your private HTTPS address'});
     try {
+      if (req.url === '/health' && req.method === 'GET') {
+        try {
+          await Promise.all(['index.html', 'vendor/ezuikit.js', 'vendor/ezuikit_static'].map(name => fs.access(path.join(root, name))));
+          return send(res,200,{status:'ok'});
+        } catch { return send(res,503,{status:'unavailable'}); }
+      }
       if (req.url === '/api/session') {
         if (req.method !== 'POST') return send(res,405,{error:'POST required'});
         if (!allowedOrigins.has(req.headers.origin) || !/^application\/json(?:;|$)/i.test(req.headers['content-type'] || '')) return send(res,403,{error:'Same-origin JSON requests only'});

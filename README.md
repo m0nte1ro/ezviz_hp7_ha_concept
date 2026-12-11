@@ -2,7 +2,27 @@
 
 **Experimental SDK application — not a release.** This is a working integration of the official EZUIKit browser SDK plus the EZVIZ Open Platform authentication and camera-list APIs. It is not a CPD7 implementation, nor an installed Home Assistant integration yet. Hardware compatibility remains to be tested.
 
-## Start
+## Start with Docker (recommended)
+
+Requirements: Docker Engine or Docker Desktop with Docker Compose v2 and an internet connection. No host Node.js, npm, Python, or SDK setup.
+
+```sh
+git clone -b dev https://github.com/m0nte1ro/ezviz_hp7_ha_concept.git
+cd ezviz_hp7_ha_concept
+docker compose up --build -d
+```
+
+Open **http://localhost:8080**. If your Compose alias is `dc`, use `dc up --build -d`. The image builds the real pinned SDK and decoder assets, runs Node as an unprivileged user, and includes a healthcheck. No installation/download of npm dependencies occurs at container startup. The published port binds to the host loopback only; credentials are not required at build time or saved to volumes. The SDK still needs internet access to EZVIZ at runtime.
+
+```sh
+docker compose ps
+docker compose logs -f hp7
+docker compose down
+```
+
+For an existing checkout, `git switch dev && git pull --ff-only` before rebuilding. To use a private HTTPS hostname through an existing Cloudflare Tunnel running on the Docker host, set `APP_ORIGIN=https://your-private-host.example` in a local `.env` file (or shell environment), then run the same Compose command. Point the tunnel to `http://127.0.0.1:8080`, preserve the external Host header and protect the hostname with Cloudflare Access or equivalent authentication. If cloudflared is a separate container, connect it to the app's Docker network and use `http://hp7:8080` instead. Do not expose the port publicly.
+
+## Start without Docker
 
 Install Node.js 20+ (with npm), then:
 
@@ -32,11 +52,11 @@ First test on desktop localhost. For iPhone Safari use a **trusted HTTPS** origi
 APP_ORIGIN=https://your-private-host.example npm start
 ```
 
-Set the actual external hostname, preserve the original Host header (do not override it to localhost), and protect the hostname with Cloudflare Access or equivalent authentication before exposing it. PowerShell: `$env:APP_ORIGIN='https://your-private-host.example'; npm start`. The server binds to loopback by default; optional `HOST`/`PORT` environment variables configure binding/port. Non-loopback binding requires APP_ORIGIN and a protected proxy. The server serves only public/ and rejects unexpected Host/Origin for API calls. Do not expose directly on a public interface. TURN is not required for this particular cloud SDK experiment.
+Set the actual external hostname, preserve the original Host header (do not override it to localhost), and protect the hostname with Cloudflare Access or equivalent authentication before exposing it. PowerShell: `$env:APP_ORIGIN='https://your-private-host.example'; npm start`. For non-Docker execution the server binds to loopback by default; optional `HOST`/`PORT` environment variables configure binding/port. Non-loopback binding requires APP_ORIGIN and a protected proxy. The server serves only public/ and rejects unexpected Host/Origin for API calls. Do not expose directly on a public interface. TURN is not required for this particular cloud SDK experiment.
 
 ## Development
 
-`npm test` runs Node unit/HTTP tests with mocked SDK and API responses. `npm run prepare:sdk` copies SDK assets after installing dependencies (normally automatic). CI also installs the pinned real SDK from a clean checkout, verifies the served bundle byte-for-byte, and checks that EZUIKit loads in a headless browser. The SDK itself is not mocked in the application. No physical HP7 or live authorized account is available in development; actual two-way audio, HP7 API compatibility, and Safari/HA Companion support remain unverified. No recordings, door/gate control, or call control yet.
+`npm test` runs Node unit/HTTP tests with mocked SDK and API responses. `npm run prepare:sdk` copies SDK assets after installing dependencies (normally automatic). CI also installs the pinned real SDK from a clean checkout, verifies the served bundle byte-for-byte, and checks that EZUIKit loads in a headless browser. A separate CI job also builds the Docker image, waits for a healthy container, checks the real SDK assets and exercises the page in headless Chrome. The SDK itself is not mocked in the application. No physical HP7 or live authorized account is available in development; actual two-way audio, HP7 API compatibility, and Safari/HA Companion support remain unverified. No recordings, door/gate control, or call control yet.
 
 Feature branches originate from `dev`. Each PR targets `dev` with what/how/why, tests and documentation. Merge to `main` only for a separately validated release.
 

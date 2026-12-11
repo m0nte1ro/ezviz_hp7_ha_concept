@@ -1,0 +1,10 @@
+.git
+.github
+node_modules
+public/vendor
+.env
+.env.*
+*.pem
+*.key
+*.pcap*
+npm-debug.log*

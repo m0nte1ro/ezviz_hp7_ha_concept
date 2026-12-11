@@ -38,3 +38,31 @@ jobs:
           timeout 40s "$chrome" --headless --no-sandbox --disable-gpu --disable-dev-shm-usage --dump-dom http://localhost:8080/ > /tmp/hp7-browser.html
           grep -q 'EZUIKit SDK loaded' /tmp/hp7-browser.html
           echo "Real EZUIKit constructor loaded in headless browser"
+
+  docker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and start with Compose
+        run: docker compose up --build -d --wait --wait-timeout 120
+      - name: Verify container health and real SDK
+        shell: bash
+        run: |
+          curl -fsS http://localhost:8080/health | grep -q '"status":"ok"'
+          curl -fsS http://localhost:8080/ -o /tmp/docker-hp7.html
+          grep -q 'Sign in and find cameras' /tmp/docker-hp7.html
+          curl -fsS http://localhost:8080/vendor/ezuikit.js -o /tmp/docker-ezuikit.js
+          docker compose exec -T hp7 cat /app/public/vendor/ezuikit.js | cmp - /tmp/docker-ezuikit.js
+          docker compose exec -T hp7 test -d /app/public/vendor/ezuikit_static
+          docker compose exec -T hp7 sh -c 'test "$(id -u)" -ne 0'
+          test "$(docker compose port hp7 8080)" = '127.0.0.1:8080'
+          chrome="$(command -v google-chrome || command -v chromium || command -v chromium-browser)"
+          timeout 40s "$chrome" --headless --no-sandbox --disable-gpu --disable-dev-shm-usage --dump-dom http://localhost:8080/ > /tmp/docker-hp7-browser.html
+          grep -q 'EZUIKit SDK loaded' /tmp/docker-hp7-browser.html
+      - name: Container logs
+        if: always()
+        run: docker compose logs --no-color
+      - name: Stop Compose
+        if: always()
+        run: docker compose down --volumes
