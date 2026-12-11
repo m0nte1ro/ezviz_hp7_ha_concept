@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>HP7 talkback test</title>
+  <style>
+    body { font: 16px system-ui, sans-serif; max-width: 760px; margin: 20px auto; padding: 0 12px; }
+    label { display: block; margin-top: 12px; }
+    input { box-sizing: border-box; width: 100%; padding: 8px; font: inherit; }
+    button { font: inherit; padding: 10px; margin: 6px 3px 6px 0; }
+    #video-container { width: 100%; min-height: 180px; background: #222; }
+    pre { white-space: pre-wrap; overflow-wrap: anywhere; border: 1px solid #aaa; padding: 10px; min-height: 120px; }
+  </style>
+  <script defer src="vendor/ezuikit.js"></script>
+  <script defer src="app.js"></script>
+</head>
+<body>
+  <h1>HP7 talkback test</h1>
+  <p>EU Open Platform SDK. Use a private HTTPS page or localhost. This test uses EZVIZ cloud, not Home Assistant or CPD7.</p>
+  <form id="config" autocomplete="off">
+    <label for="token">Open Platform access token</label>
+    <input id="token" type="password" required autocomplete="off" spellcheck="false">
+    <label for="url">EZOPEN live URL (from EU developer console)</label>
+    <input id="url" type="password" required placeholder="ezopen://open.ezviz.com/SERIAL/1.live" autocomplete="off" spellcheck="false">
+    <button id="connect" type="submit">Connect</button>
+  </form>
+  <div id="video-container"></div>
+  <div>
+    <button id="play" disabled>Play</button>
+    <button id="sound" disabled>Enable sound</button>
+    <button id="startTalk" disabled>Start talk</button>
+    <button id="stopTalk" disabled>Stop talk</button>
+    <button id="disconnect" disabled>Disconnect</button>
+  </div>
+  <p id="status" role="status">Not connected</p>
+  <h2>Diagnostics</h2>
+  <button id="clear" type="button">Clear log</button>
+  <pre id="log" aria-live="polite"></pre>
+  <p>Actual success means a person at the outdoor station hears your voice. SDK return values alone do not prove this.</p>
+</body>
+</html>
