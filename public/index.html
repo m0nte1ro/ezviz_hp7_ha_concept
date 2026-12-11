@@ -8,7 +8,7 @@
   <style>
     body { font: 16px system-ui, sans-serif; max-width: 760px; margin: 20px auto; padding: 0 12px; }
     label { display: block; margin-top: 12px; }
-    input { box-sizing: border-box; width: 100%; padding: 8px; font: inherit; }
+    input, select { box-sizing: border-box; width: 100%; padding: 8px; font: inherit; }
     button { font: inherit; padding: 10px; margin: 6px 3px 6px 0; }
     #video-container { width: 100%; min-height: 180px; background: #222; }
     pre { white-space: pre-wrap; overflow-wrap: anywhere; border: 1px solid #aaa; padding: 10px; min-height: 120px; }
@@ -19,11 +19,33 @@
 <body>
   <h1>HP7 talkback test</h1>
   <p>EU Open Platform SDK. Use a private HTTPS page or localhost. This test uses EZVIZ cloud, not Home Assistant or CPD7.</p>
-  <form id="config" autocomplete="off">
+  <form id="login" method="post" autocomplete="off">
+    <h2>1. Sign in to EZVIZ Open Platform (EU)</h2>
+    <p>Get your AppKey and AppSecret from the <a href="https://ieuopen.ezviz.com/console/home.html" target="_blank" rel="noopener noreferrer">EU developer console</a>. These are not your EZVIZ app email/password.</p>
+    <label for="appKey">AppKey</label>
+    <input id="appKey" type="password" required autocomplete="off">
+    <label for="appSecret">AppSecret</label>
+    <input id="appSecret" type="password" required autocomplete="off">
+    <button id="loginButton" type="submit">Sign in and find cameras</button>
+    <p id="loginStatus" role="status">Not signed in</p>
+  </form>
+  <form id="config" method="post" autocomplete="off">
+    <h2>2. Connect to your HP7</h2>
+    <label for="camera">Discovered camera</label>
+    <select id="camera"><option value="">Enter device manually</option></select>
+    <label for="serial">Device serial number</label>
+    <input id="serial" autocomplete="off" spellcheck="false">
+    <label for="channel">Channel</label>
+    <input id="channel" type="number" min="1" max="256" value="1">
+    <label for="verify">Device verification/encryption code (if enabled)</label>
+    <input id="verify" type="password" autocomplete="off" spellcheck="false">
+    <details>
+      <summary>Advanced: use an existing token or override the live URL</summary>
     <label for="token">Open Platform access token</label>
-    <input id="token" type="password" required autocomplete="off" spellcheck="false">
+    <input id="token" type="password" autocomplete="off" spellcheck="false">
     <label for="url">EZOPEN live URL (from EU developer console)</label>
-    <input id="url" type="password" required placeholder="ezopen://open.ezviz.com/SERIAL/1.live" autocomplete="off" spellcheck="false">
+    <input id="url" type="password" placeholder="ezopen://open.ezviz.com/SERIAL/1.live" autocomplete="off" spellcheck="false">
+    </details>
     <button id="connect" type="submit">Connect</button>
   </form>
   <div id="video-container"></div>
