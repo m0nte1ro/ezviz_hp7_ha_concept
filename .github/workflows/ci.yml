@@ -1,0 +1,36 @@
+name: SDK application checks
+on:
+  pull_request:
+    branches: [dev, main]
+  push:
+    branches: [dev, 'feature/**']
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm test
+      - name: First-run real SDK install and HTTP smoke
+        shell: bash
+        run: |
+          npm start > /tmp/hp7.log 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true' EXIT
+          for i in $(seq 1 180); do
+            if curl -fsS http://localhost:8080/ -o /tmp/hp7.html; then break; fi
+            if ! kill -0 "$pid" 2>/dev/null; then cat /tmp/hp7.log; exit 1; fi
+            sleep 1
+          done
+          cat /tmp/hp7.log
+          grep -q 'Sign in and find cameras' /tmp/hp7.html
+          curl -fsS http://localhost:8080/vendor/ezuikit.js -o /tmp/ezuikit.js
+          cmp /tmp/ezuikit.js node_modules/ezuikit-js/ezuikit.js
+          test -d public/vendor/ezuikit_static
+          node -e "if(require('./node_modules/ezuikit-js/package.json').version !== '9.0.26') process.exit(1)"
+          echo "Real SDK bundle and decoder assets installed and served"

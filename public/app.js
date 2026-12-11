@@ -30,7 +30,7 @@ $('login').addEventListener('submit', async event => {
   if (!window.isSecureContext) { $('loginStatus').textContent = 'Use localhost or HTTPS before entering credentials.'; return; }
   loginBusy = true; refresh();
   $('loginStatus').textContent = 'Contacting EZVIZ EU…';
-  sessionToken = ''; cameras = []; $('camera').replaceChildren(new Option('Enter device manually', '')); $('token').value = ''; $('url').value = '';
+  sessionToken = ''; cameras = []; $('camera').replaceChildren(new Option('Enter device manually', '')); $('token').value = ''; $('url').value = ''; $('serial').value = ''; $('channel').value = '1'; $('verify').value = '';
   try {
     const response = await fetch('/api/session', {method:'POST', headers:{'Content-Type':'application/json'}, cache:'no-store',
       body: JSON.stringify({appKey:$('appKey').value.trim(), appSecret:$('appSecret').value.trim()})});
