@@ -1,11 +1,17 @@
 {
   "name": "ezviz-hp7-ha-concept",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "scripts": {
+    "start": "node scripts/start.cjs",
+    "dev": "node scripts/start.cjs",
     "prepare:sdk": "node scripts/prepare-sdk.cjs",
-    "start": "python3 -m http.server 8080 --bind 127.0.0.1 --directory public",
     "test": "node --test test/*.test.cjs"
   },
-  "dependencies": { "ezuikit-js": "9.0.26" }
+  "dependencies": {
+    "ezuikit-js": "9.0.26"
+  },
+  "engines": {
+    "node": ">=20"
+  }
 }

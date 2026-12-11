@@ -5,6 +5,52 @@ let player = null;
 let busy = false;
 let generation = 0;
 const config = $('config');
+let cameras = [];
+let loginBusy = false;
+let sessionToken = '';
+function buildLiveUrl(serial, channel, verify) {
+  if (!/^[A-Za-z0-9-]{1,50}$/.test(serial) || !Number.isInteger(channel) || channel < 1 || channel > 256) throw new Error('Invalid serial or channel');
+  return `ezopen://${verify ? encodeURIComponent(verify) + '@' : ''}open.ezviz.com/${serial}/${channel}.live`;
+}
+function chooseCamera() {
+  const value = $('camera').value;
+  if (value === '') return;
+  const camera = cameras[Number(value)];
+  if (!camera) return;
+  $('serial').value = camera.serial;
+  $('channel').value = String(camera.channel);
+  $('verify').value = '';
+  $('url').value = '';
+  $('verify').placeholder = camera.encrypted ? 'Required for this encrypted camera' : 'Optional';
+}
+$('camera').addEventListener('change', chooseCamera);
+$('login').addEventListener('submit', async event => {
+  event.preventDefault();
+  if (loginBusy || player) return;
+  if (!window.isSecureContext) { $('loginStatus').textContent = 'Use localhost or HTTPS before entering credentials.'; return; }
+  loginBusy = true; refresh();
+  $('loginStatus').textContent = 'Contacting EZVIZ EU…';
+  sessionToken = ''; cameras = []; $('camera').replaceChildren(new Option('Enter device manually', '')); $('token').value = ''; $('url').value = ''; $('serial').value = ''; $('channel').value = '1'; $('verify').value = '';
+  try {
+    const response = await fetch('/api/session', {method:'POST', headers:{'Content-Type':'application/json'}, cache:'no-store',
+      body: JSON.stringify({appKey:$('appKey').value.trim(), appSecret:$('appSecret').value.trim()})});
+    const result = await response.json();
+    if (!response.ok || !result.accessToken) {
+      $('loginStatus').textContent = 'Sign-in failed: ' + (result.error || 'Unknown error');
+      log('Open Platform sign-in failed', {code:result.code});
+      return;
+    }
+    sessionToken = result.accessToken;
+    cameras = Array.isArray(result.cameras) ? result.cameras : [];
+    for (const [i, camera] of cameras.entries()) $('camera').add(new Option(`${camera.name} — ${camera.serial} / ${camera.channel}${camera.online ? '' : ' (offline/unknown)'}`, String(i)));
+    if (cameras.length === 1) { $('camera').value = '0'; chooseCamera(); }
+    $('loginStatus').textContent = cameras.length ? `Signed in. ${cameras.length} camera channel(s) found.` : 'Signed in. No cameras listed; enter your authorized serial/channel manually.';
+    if (result.discoveryError) $('loginStatus').textContent += ' Discovery: ' + result.discoveryError;
+    log('Open Platform sign-in succeeded; camera count', cameras.length);
+  } catch { $('loginStatus').textContent = 'Cannot reach the local API server.'; log('Open Platform request failed'); }
+  finally { $('appKey').value = ''; $('appSecret').value = ''; loginBusy = false; refresh(); }
+});
+
 const safeTypes = new Set(['handleRunTimeInfoError', 'handleError', 'NotAllowedError', 'NotFoundError', 'NotReadableError', 'SecurityError', 'AbortError', 'TypeError', 'Error']);
 // Never log SDK payloads, URLs, credentials or arbitrary exception messages.
 function details(value) {
@@ -28,7 +74,8 @@ function log(message, value) {
 }
 function status(message) { $('status').textContent = message; log(message); }
 function refresh() {
-  $('connect').disabled = !!player || busy;
+  $('connect').disabled = !!player || busy || loginBusy;
+  $('loginButton').disabled = !!player || loginBusy || busy;
   for (const id of buttons) $(id).disabled = !player || busy;
 }
 function subscribe(p, Player, id) {
@@ -48,15 +95,18 @@ function subscribe(p, Player, id) {
 }
 config.addEventListener('submit', event => {
   event.preventDefault();
-  if (player || busy) return;
+  if (player || busy || loginBusy) return;
   if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) {
     status('Microphone requires HTTPS or localhost.'); return;
   }
   const Player = window.EZUIKit?.EZUIKitPlayer;
-  if (!Player) { status('SDK missing. Run npm install and npm run prepare:sdk.'); return; }
-  const token = $('token').value.trim();
-  const url = $('url').value.trim();
-  if (!token || !/^ezopen:\/\//i.test(url) || /\s/.test(url)) { status('Enter an access token and a valid EZOPEN URL.'); return; }
+  if (!Player) { status('SDK missing. Restart with npm start and check the terminal.'); return; }
+  const token = $('token').value.trim() || sessionToken;
+  let url = $('url').value.trim();
+  try {
+    if (!url && $('serial').value.trim()) url = buildLiveUrl($('serial').value.trim(), Number($('channel').value), $('verify').value.trim());
+  } catch { status('Invalid device serial or channel.'); return; }
+  if (!token || !/^ezopen:\/\//i.test(url) || /\s/.test(url)) { status('Sign in and select a camera, or provide an existing token and live URL.'); return; }
   const id = ++generation;
   try {
     const width = Math.max(240, Math.min(720, $('video-container').clientWidth || 320));
@@ -69,7 +119,7 @@ config.addEventListener('submit', event => {
       handleError: err => { if (id === generation) { log('SDK error', err); $('status').textContent = 'SDK error — see diagnostics'; } }
     });
     subscribe(player, Player, id);
-    $('token').value = ''; $('url').value = '';
+    $('token').value = ''; $('url').value = ''; $('verify').value = '';
     status('Player created. Press Play if video does not start automatically.');
   } catch (error) { player = null; log('Player construction failed', error); $('status').textContent = 'Initialization failed'; }
   refresh();
@@ -107,4 +157,5 @@ window.addEventListener('pagehide', () => {
   }
 });
 log(`Secure context: ${window.isSecureContext ? 'yes' : 'no'}; microphone API: ${navigator.mediaDevices?.getUserMedia ? 'available' : 'unavailable'}`);
+log(typeof window.EZUIKit?.EZUIKitPlayer === 'function' ? 'EZUIKit SDK loaded' : 'EZUIKit SDK failed to load');
 refresh();

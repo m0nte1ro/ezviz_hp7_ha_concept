@@ -1,45 +1,48 @@
 # EZVIZ HP7 / Home Assistant talkback proof of concept
 
-**Experimental, not a release.** Minimal browser harness to find out whether the official EZUIKit SDK can send microphone audio to a real HP7 (CS-HP7-R105-1W2TFC), without the consumer EZVIZ app's incoming-call flow. No Home Assistant integration yet. It uses the official cloud SDK, not local CPD7 or WebRTC through HA. No door/gate controls or recording.
+**Experimental SDK application — not a release.** This is a working integration of the official EZUIKit browser SDK plus the EZVIZ Open Platform authentication and camera-list APIs. It is not a CPD7 implementation, nor an installed Home Assistant integration yet. Hardware compatibility remains to be tested.
 
-## Run
+## Start
 
-Requirements: Node.js 20+ / npm, Python 3, and an authorized EU EZVIZ Open Platform account. From this directory:
+Install Node.js 20+ (with npm), then:
 
 ```sh
-npm install
-npm run prepare:sdk
+git clone -b dev https://github.com/m0nte1ro/ezviz_hp7_ha_concept.git
+cd ezviz_hp7_ha_concept
 npm start
 ```
 
-Open `http://localhost:8080` on the same PC. Localhost is a secure context for the browser microphone. For iPhone, serve **only** `public/` over a trusted HTTPS origin using an existing private reverse proxy or Cloudflare Tunnel protected by access control; point the tunnel to `http://127.0.0.1:8080` when cloudflared runs on the same machine. For another host/container, bind to the appropriate private address and restrict the firewall. Plain HTTP on a LAN IP will not allow microphone access. Do not expose the test publicly. Do not open the HTML using file://.
+Open **http://localhost:8080**. The first run downloads the pinned real `ezuikit-js@9.0.26` package from npm, copies the actual SDK bundle and decoder assets, and starts the Node server. No Python, separate asset setup, manually minted token, or copied EZOPEN URL required. `npm run dev` is an alias. An internet connection is necessary. A failed SDK install stops startup rather than serving a mock.
 
-## Credentials and device setup
+## Use
 
-1. Sign in to the [EU Open Platform](https://ieuopen.ezvizlife.com/) and create/authorize an application for your own camera. Obtain an Open Platform access token and the device's EZOPEN live URL from the console. The consumer-app session is not an Open Platform token. Account/device linking and API permissions may depend on the plan; do not remove or rebind the doorbell from your consumer account just to try this test.
-2. Obtain the actual device/channel from the console. A typical EU live URL is `ezopen://open.ezviz.com/SERIAL/1.live`; if encrypted, the console documents `ezopen://VERIFICATION_CODE@open.ezviz.com/SERIAL/1.live`. Keep encryption on. Paste the actual URL and token into the masked inputs, then click Connect. Do not commit credentials, app secrets, or real device URLs. This tool deliberately does not collect AppSecret or mint tokens.
-3. Click Play if needed, then Enable sound. Check live video and audio.
-4. Without ringing the bell, press Start talk, allow microphone permission, and have someone at the door verify that they hear your voice. Press Stop talk. Repeat after a real ring, and again after dismissing the consumer app's incoming call. Confirm a second conversation works after Disconnect/reconnect. Test desktop first and then iPhone Safari over HTTPS; the Companion App is a later test.
-5. Report model/firmware, browser, whether video/listening/talking actually worked, and the diagnostic event codes. The displayed diagnostics deliberately omit free-text SDK errors and payloads; do not post raw developer console output, network traces, tokens, serials or verification codes. The vendor SDK itself may log/transmit data to its own servers.
+1. Obtain your AppKey and AppSecret in the [EU EZVIZ Open Platform console](https://ieuopen.ezviz.com/console/home.html). Authorize the HP7 under your developer account. This is not the consumer app email/password; Open Platform terms, quotas and device authorization apply. Do not remove/rebind your device just for this test.
+2. Enter both values in the browser and select **Sign in and find cameras**. The server calls the real EU `/api/lapp/token/get` and `/api/lapp/camera/list` endpoints. Select the HP7 channel (one camera auto-selects). If discovery is empty, enter its authorized serial and channel manually.
+3. Enter the device verification/encryption code if required. Leave encryption enabled. **Connect** initializes the real SDK with the generated EU EZOPEN live URL, then press Play if needed and Enable sound.
+4. Press **Start talk**, grant microphone access, and have someone at the HP7 confirm they hear you. Press Stop talk, then Disconnect. Try with no incoming ring first; repeat after ringing and dismissing the app call. SDK events do not prove physical audio output.
+5. The advanced section supports an existing Open Platform access token and an explicit EZOPEN URL if discovery/URL generation needs troubleshooting. Use Disconnect before reconnecting.
 
-## Implementation
+The app keeps credentials only in memory (no localStorage, cookies or credential files). AppSecret is posted to the same-origin local backend and never returned. The SDK necessarily receives the access token and live URL. The diagnostic log omits arbitrary SDK messages and credentials; the vendor SDK itself can transmit/log data. Do not share raw browser/network logs. Tokens are obtained once per sign-in, reused during that page session; sign in again on expiry.
 
-Static HTML/JS; pinned published `ezuikit-js@9.0.26` installed locally, no framework or backend. `prepare:sdk` copies the UMD bundle and its decoder resources into the served directory. Uses `EZUIKit.EZUIKitPlayer`, EU `env.domain`, `play`, `openSound`, `startTalk`, `stopTalk`, `destroy`, and documented SDK event subscriptions. SDK return values and events are not proof that audio reached the speaker. No storage of user credentials in app code; they remain in SDK/browser memory while in use. The form clears after initialization. Close the page after testing. No app analytics, no credentials in request URLs to our static server. EZVIZ's own SDK/network behavior is outside our control. If talks hang, close/reload the page and check the doorbell has released the session.
+## iPhone / remote
 
-Known unknowns: HP7-specific SDK authorization and compatibility, EU plan/cost requirements, iOS microphone/runtime compatibility, concurrent HA live stream and SDK talkback, and whether dismissing a ring blocks a new talk session. No real device or SDK runtime has been verified here. The page uses the SDK's own cloud transport, so TURN is not part of this test.
+First test on desktop localhost. For iPhone Safari use a **trusted HTTPS** origin: plain LAN HTTP cannot access the microphone. Keep the service private. Example for an existing Cloudflare Tunnel with cloudflared running on the same host, pointing to `http://127.0.0.1:8080`:
 
-## Development workflow
+```sh
+APP_ORIGIN=https://your-private-host.example npm start
+```
 
-`main` is releases only. Branch each feature from `dev`, commit code and documentation together, open a PR targeting `dev` describing what/how/why and test evidence, review and merge. Release later via a separate `dev` → `main` PR. No release before hardware validation.
+Set the actual external hostname, preserve the original Host header (do not override it to localhost), and protect the hostname with Cloudflare Access or equivalent authentication before exposing it. PowerShell: `$env:APP_ORIGIN='https://your-private-host.example'; npm start`. The server binds to loopback by default; optional `HOST`/`PORT` environment variables configure binding/port. Non-loopback binding requires APP_ORIGIN and a protected proxy. The server serves only public/ and rejects unexpected Host/Origin for API calls. Do not expose directly on a public interface. TURN is not required for this particular cloud SDK experiment.
+
+## Development
+
+`npm test` runs Node unit/HTTP tests with mocked SDK and API responses. `npm run prepare:sdk` copies SDK assets after installing dependencies (normally automatic). CI also installs the pinned real SDK from a clean checkout, verifies the served bundle byte-for-byte, and checks that EZUIKit loads in a headless browser. The SDK itself is not mocked in the application. No physical HP7 or live authorized account is available in development; actual two-way audio, HP7 API compatibility, and Safari/HA Companion support remain unverified. No recordings, door/gate control, or call control yet.
+
+Feature branches originate from `dev`. Each PR targets `dev` with what/how/why, tests and documentation. Merge to `main` only for a separately validated release.
 
 ## References
 
-- [Official EZUIKit JS SDK](https://github.com/Ezviz-OpenBiz/EZUIKit-JavaScript-npm)
-- [Official mobile demo](https://github.com/Ezviz-OpenBiz/EZUIKit-JavaScript-npm/blob/master/demos/base-demo/mobileLive.html)
-- [npm package](https://www.npmjs.com/package/ezuikit-js/v/9.0.26)
-- [EU live URL console](https://ieuopen.ezviz.com/console/setnormallive.html)
-- [HA HP7 upstream talkback request](https://github.com/Bobsilvio/ezviz_hp7/issues/93)
-
-## Tests
-
-`npm test` runs offline mocked DOM/SDK tests using Node's built-in test runner (no dependencies required). It checks the harness, not the proprietary SDK or real doorbell.
+- [Official SDK](https://github.com/Ezviz-OpenBiz/EZUIKit-JavaScript-npm) and [mobile demo](https://github.com/Ezviz-OpenBiz/EZUIKit-JavaScript-npm/blob/master/demos/base-demo/mobileLive.html)
+- [Pinned npm version](https://www.npmjs.com/package/ezuikit-js/v/9.0.26)
+- [Token API](https://open.ys7.com/help/81), [camera list API](https://open.ys7.com/help/en/476), [EU EZOPEN URL format](https://ieuopen.ezviz.com/console/setnormallive.html)
+- [HP7 upstream talkback request](https://github.com/Bobsilvio/ezviz_hp7/issues/93)
