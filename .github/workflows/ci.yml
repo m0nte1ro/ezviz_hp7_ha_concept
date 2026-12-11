@@ -34,3 +34,7 @@ jobs:
           test -d public/vendor/ezuikit_static
           node -e "if(require('./node_modules/ezuikit-js/package.json').version !== '9.0.26') process.exit(1)"
           echo "Real SDK bundle and decoder assets installed and served"
+          chrome="$(command -v google-chrome || command -v chromium || command -v chromium-browser)"
+          timeout 40s "$chrome" --headless --no-sandbox --disable-gpu --disable-dev-shm-usage --dump-dom http://localhost:8080/ > /tmp/hp7-browser.html
+          grep -q 'EZUIKit SDK loaded' /tmp/hp7-browser.html
+          echo "Real EZUIKit constructor loaded in headless browser"

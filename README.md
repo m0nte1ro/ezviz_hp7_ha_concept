@@ -36,7 +36,7 @@ Set the actual external hostname, preserve the original Host header (do not over
 
 ## Development
 
-`npm test` runs Node unit/HTTP tests with mocked SDK and API responses. `npm run prepare:sdk` copies SDK assets after installing dependencies (normally automatic). The SDK itself is not mocked in the application. No physical HP7 or live authorized account is available in development; actual two-way audio, HP7 API compatibility, and Safari/HA Companion support remain unverified. No recordings, door/gate control, or call control yet.
+`npm test` runs Node unit/HTTP tests with mocked SDK and API responses. `npm run prepare:sdk` copies SDK assets after installing dependencies (normally automatic). CI also installs the pinned real SDK from a clean checkout, verifies the served bundle byte-for-byte, and checks that EZUIKit loads in a headless browser. The SDK itself is not mocked in the application. No physical HP7 or live authorized account is available in development; actual two-way audio, HP7 API compatibility, and Safari/HA Companion support remain unverified. No recordings, door/gate control, or call control yet.
 
 Feature branches originate from `dev`. Each PR targets `dev` with what/how/why, tests and documentation. Merge to `main` only for a separately validated release.
 

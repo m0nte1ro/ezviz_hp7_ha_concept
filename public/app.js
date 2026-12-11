@@ -157,4 +157,5 @@ window.addEventListener('pagehide', () => {
   }
 });
 log(`Secure context: ${window.isSecureContext ? 'yes' : 'no'}; microphone API: ${navigator.mediaDevices?.getUserMedia ? 'available' : 'unavailable'}`);
+log(typeof window.EZUIKit?.EZUIKitPlayer === 'function' ? 'EZUIKit SDK loaded' : 'EZUIKit SDK failed to load');
 refresh();
