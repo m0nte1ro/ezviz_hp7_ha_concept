@@ -22,12 +22,14 @@
   <form id="login" method="post" autocomplete="off">
     <h2>1. Sign in to EZVIZ Open Platform (EU)</h2>
     <p>Get your AppKey and AppSecret from the <a href="https://ieuopen.ezviz.com/console/home.html" target="_blank" rel="noopener noreferrer">EU developer console</a>. These are not your EZVIZ app email/password.</p>
+    <p>Set server credentials in .env to sign in automatically. Manual login below is optional.</p>
     <label for="appKey">AppKey</label>
     <input id="appKey" type="password" required autocomplete="off">
     <label for="appSecret">AppSecret</label>
     <input id="appSecret" type="password" required autocomplete="off">
     <button id="loginButton" type="submit">Sign in and find cameras</button>
-    <p id="loginStatus" role="status">Not signed in</p>
+    <button id="autoLogin" type="button">Retry automatic sign-in</button>
+    <p id="loginStatus" role="status">Checking server credentials…</p>
   </form>
   <form id="config" method="post" autocomplete="off">
     <h2>2. Connect to your HP7</h2>

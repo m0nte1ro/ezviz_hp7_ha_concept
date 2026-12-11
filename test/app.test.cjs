@@ -4,7 +4,7 @@ const vm = require('node:vm');
 const fs = require('node:fs');
 const path = require('node:path');
 const code = fs.readFileSync(path.join(__dirname, '../public/app.js'), 'utf8');
-function harness({ secure = true, sdk = true, rejectTalk = false, loginResult = null } = {}) {
+function harness({ secure = true, sdk = true, rejectTalk = false, loginResult = null, autoResult = null } = {}) {
   const nodes = {}, calls = [], events = {}, windowEvents = {};
   const node = id => nodes[id] ??= { value: '', textContent: '', disabled: false, clientWidth: 350,
     handlers: {}, addEventListener(name, fn) { this.handlers[name] = fn; }, replaceChildren() { calls.push('clear video'); }, add(option) { (this.options ??= []).push(option); } };
@@ -21,7 +21,7 @@ function harness({ secure = true, sdk = true, rejectTalk = false, loginResult = 
   }
   const window = { isSecureContext: secure, EZUIKit: sdk ? { EZUIKitPlayer: Player } : undefined,
     addEventListener(name, fn) { windowEvents[name] = fn; } };
-  vm.runInNewContext(code, { window, document: { getElementById: node, baseURI: 'https://test.invalid/' }, navigator: { mediaDevices: { getUserMedia() {} } }, URL, Date, Option: class { constructor(text,value) { this.text=text; this.value=value; } }, fetch: async (url,options) => { calls.push(['fetch',url,JSON.parse(options.body)]); return {ok:!!loginResult,json:async()=>loginResult || {error:'Authentication failed',code:10030}}; } });
+  vm.runInNewContext(code, { window, document: { getElementById: node, baseURI: 'https://test.invalid/' }, navigator: { mediaDevices: { getUserMedia() {} } }, URL, Date, Option: class { constructor(text,value) { this.text=text; this.value=value; } }, fetch: async (url,options) => { calls.push(['fetch',url,JSON.parse(options.body)]); if(url==='/api/session/auto') return {ok:true,json:async()=>typeof autoResult==='function'?autoResult():autoResult||{configured:false}}; return {ok:!!loginResult,json:async()=>loginResult || {error:'Authentication failed',code:10030}}; } });
   function connect() { node('token').value = 'SECRET TOKEN'; node('url').value = 'ezopen://SECRET@open.ezviz.com/SERIAL/1.live'; node('config').handlers.submit({preventDefault(){}}); }
   return {node, calls, events, connect, windowEvents, click: id => node(id).handlers.click()};
 }
@@ -69,4 +69,29 @@ test('sign in discovers HP7, builds EU live URL and invokes real SDK interface',
   assert.equal(h.node('verify').value,'');
   h.click('startTalk'); await tick(); assert.ok(h.calls.includes('startTalk'));
   assert.doesNotMatch(h.node('log').textContent,/SECRET|ABCDEF|token-from-api/);
+});
+
+test('page load automatically signs in, chooses single camera, and sends no credentials',async()=>{
+  const h=harness({autoResult:{configured:true,accessToken:'auto-token',expiresAt:Date.now()+3600000,cameras:[{name:'Door',serial:'HP7TEST',channel:1,encrypted:true,online:true}]}});
+  await h.windowEvents.load();
+  assert.match(h.node('loginStatus').textContent,/Signed in automatically/);
+  assert.equal(h.node('serial').value,'HP7TEST');
+  assert.deepEqual(h.calls.find(x=>Array.isArray(x)&&x[0]==='fetch'),['fetch','/api/session/auto',{}]);
+  h.node('verify').value='ABCDEF';
+  await h.node('config').handlers.submit({preventDefault(){}});
+  assert.equal(h.calls.find(x=>Array.isArray(x)&&x[0]==='constructor')[1].accessToken,'auto-token');
+  assert.doesNotMatch(h.node('log').textContent,/auto-token|ABCDEF/);
+});
+test('expired automatic token renewed before connect without losing verification code',async()=>{
+  let count=0;
+  const h=harness({autoResult:()=>({configured:true,accessToken:'token-'+(++count),expiresAt:Date.now()+(count===1?10:3600000),cameras:[{name:'Door',serial:'HP7TEST',channel:1,online:true}]})});
+  await h.windowEvents.load();h.node('verify').value='ABCDEF';
+  await h.node('config').handlers.submit({preventDefault(){}});
+  const opts=h.calls.find(x=>Array.isArray(x)&&x[0]==='constructor')[1];
+  assert.equal(opts.accessToken,'token-2');assert.equal(opts.url,'ezopen://ABCDEF@open.ezviz.com/HP7TEST/1.live');
+});
+test('unconfigured auto login falls back to manual without blocking controls',async()=>{
+  const h=harness();await h.windowEvents.load();
+  assert.match(h.node('loginStatus').textContent,/No server credentials/);
+  assert.equal(h.node('loginButton').disabled,false);
 });

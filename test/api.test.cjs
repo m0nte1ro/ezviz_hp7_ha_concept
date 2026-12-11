@@ -2,6 +2,7 @@ const {test} = require('node:test');
 const assert = require('node:assert/strict');
 const {openSession} = require('../scripts/ezviz-api.cjs');
 const {createServer} = require('../scripts/server.cjs');
+const {createSessionCache, expiryMs} = require('../scripts/session-cache.cjs');
 const ok = data => ({ok:true,json:async()=>({code:'200',data})});
 const auth = ok({accessToken:'test-token',expireTime:1234});
 const cam = {deviceSerial:'HP7TEST',channelNo:1,channelName:'Front door',status:1,isEncrypt:1};
@@ -37,4 +38,49 @@ test('HTTP server serves actual page, validates origins, calls API and does not 
     const response=await fetch(base+'/api/session',options);assert.equal(response.status,200);const body=await response.text();assert.match(body,/test-token/);assert.doesNotMatch(body,/SECRET/);assert.equal(response.headers.get('cache-control'),'no-store');
     assert.equal((await fetch(base+'/package.json',{headers})).status,404);
   } finally { await new Promise(resolve=>server.close(resolve)); }
+});
+
+test('auto cache reuses valid token across calls, coalesces renewal, renews before expiry',async()=>{
+  let now=1800000000000, tokens=0;
+  const cache=createSessionCache({credentials:{appKey:'KEY',appSecret:'SECRET'},now:()=>now,fetcher:async(url)=>{
+    if(url.endsWith('token/get'))return ok({accessToken:'token-'+(++tokens),expireTime:now+3600000});
+    return ok([cam]);
+  }});
+  const [a,b]=await Promise.all([cache.get(),cache.get()]);
+  assert.equal(a.accessToken,'token-1');assert.equal(b.accessToken,a.accessToken);
+  assert.equal((await cache.get()).accessToken,'token-1');assert.equal(tokens,1);
+  now+=3540001;assert.equal((await cache.get()).accessToken,'token-2');assert.equal(tokens,2);
+  assert.equal(expiryMs(1800000000),1800000000000);
+});
+test('auto cache does not call cloud without complete credentials; can retry errors',async()=>{
+  let calls=0;
+  const off=createSessionCache({credentials:{appKey:'KEY',appSecret:''},fetcher:async()=>{calls++;throw Error('unexpected')}});
+  assert.deepEqual(await off.get(),{configured:false});assert.equal(calls,0);
+  const retry=createSessionCache({credentials:{appKey:'KEY',appSecret:'SECRET'},fetcher:async(url)=>{
+    if(++calls===1)throw Error('network');
+    return url.endsWith('token/get')?ok({accessToken:'retry',expireTime:Date.now()+3600000}):ok([cam]);
+  }});
+  await assert.rejects(retry.get(),/Authentication failed/);
+  assert.equal((await retry.get()).accessToken,'retry');
+});
+test('auto session endpoint is same-origin, no-store, caches and never returns secret',async()=>{
+  let tokens=0;
+  const server=createServer({port:0,credentials:{appKey:'KEY',appSecret:'SECRET'},fetcher:async(url)=>{
+    if(url.endsWith('token/get')){tokens++;return ok({accessToken:'auto-token',expireTime:Date.now()+3600000})}
+    return ok([cam]);
+  }});
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+  try {
+    const base='http://127.0.0.1:'+server.address().port;
+    const url=base+'/api/session/auto';
+    const options={method:'POST',headers:{origin:base,'content-type':'application/json'},body:'{}'};
+    assert.equal((await fetch(url)).status,405);
+    assert.equal((await fetch(url,{...options,headers:{...options.headers,origin:'https://evil.invalid'}})).status,403);
+    for(let i=0;i<2;i++){
+      const res=await fetch(url,options);assert.equal(res.status,200);assert.equal(res.headers.get('cache-control'),'no-store');
+      const body=await res.text();assert.match(body,/auto-token/);assert.doesNotMatch(body,/SECRET|KEY/);
+    }
+    assert.equal(tokens,1);
+    assert.equal((await fetch(base+'/.env')).status,404);
+  }finally{await new Promise(resolve=>server.close(resolve))}
 });

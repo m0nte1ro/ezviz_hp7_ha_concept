@@ -8,6 +8,8 @@ const config = $('config');
 let cameras = [];
 let loginBusy = false;
 let sessionToken = '';
+let autoMode = false;
+let autoExpiresAt = 0;
 function buildLiveUrl(serial, channel, verify) {
   if (!/^[A-Za-z0-9-]{1,50}$/.test(serial) || !Number.isInteger(channel) || channel < 1 || channel > 256) throw new Error('Invalid serial or channel');
   return `ezopen://${verify ? encodeURIComponent(verify) + '@' : ''}open.ezviz.com/${serial}/${channel}.live`;
@@ -24,13 +26,56 @@ function chooseCamera() {
   $('verify').placeholder = camera.encrypted ? 'Required for this encrypted camera' : 'Optional';
 }
 $('camera').addEventListener('change', chooseCamera);
+function applySession(result, automatic) {
+  sessionToken = result.accessToken;
+  autoMode = automatic;
+  autoExpiresAt = automatic ? Number(result.expiresAt) || 0 : 0;
+  const previousSerial = $('serial').value;
+  const previousChannel = Number($('channel').value);
+  cameras = Array.isArray(result.cameras) ? result.cameras : [];
+  $('camera').replaceChildren(new Option('Enter device manually', ''));
+  for (const [i, camera] of cameras.entries()) $('camera').add(new Option(`${camera.name} — ${camera.serial} / ${camera.channel}${camera.online ? '' : ' (offline/unknown)'}`, String(i)));
+  const match = cameras.findIndex(camera => camera.serial === previousSerial && camera.channel === previousChannel);
+  if (match >= 0) $('camera').value = String(match);
+  else if (!previousSerial && cameras.length === 1) { $('camera').value = '0'; chooseCamera(); }
+  else $('camera').value = '';
+  $('loginStatus').textContent = (automatic ? 'Signed in automatically. ' : 'Signed in. ') + (cameras.length ? `${cameras.length} camera channel(s) found.` : 'No cameras listed; enter your authorized serial/channel manually.');
+  if (result.discoveryError) $('loginStatus').textContent += ' Discovery: ' + result.discoveryError;
+  log('Open Platform sign-in succeeded; camera count', cameras.length);
+}
+async function requestAutoSession() {
+  const response = await fetch('/api/session/auto', {method:'POST', headers:{'Content-Type':'application/json'}, cache:'no-store',body:'{}'});
+  const result = await response.json();
+  if (!response.ok) {
+    log('Automatic sign-in failed', {code:result.code});
+    $('loginStatus').textContent = 'Automatic sign-in failed: ' + (result.error || 'Unknown error');
+    return false;
+  }
+  if (!result.configured) {
+    $('loginStatus').textContent = 'No server credentials configured. Sign in manually or set .env.';
+    return false;
+  }
+  if (!result.accessToken) { $('loginStatus').textContent = 'Automatic sign-in returned no token.'; return false; }
+  applySession(result,true);
+  return true;
+}
+async function autoLogin() {
+  if (loginBusy || busy || player || !window.isSecureContext) return;
+  loginBusy = true; refresh();
+  $('loginStatus').textContent = 'Signing in automatically…';
+  try { await requestAutoSession(); }
+  catch { $('loginStatus').textContent = 'Cannot reach the local API server. Retry automatic sign-in.'; }
+  finally { loginBusy = false; refresh(); }
+}
+$('autoLogin').addEventListener('click', autoLogin);
+window.addEventListener('load', autoLogin);
 $('login').addEventListener('submit', async event => {
   event.preventDefault();
   if (loginBusy || player) return;
   if (!window.isSecureContext) { $('loginStatus').textContent = 'Use localhost or HTTPS before entering credentials.'; return; }
   loginBusy = true; refresh();
   $('loginStatus').textContent = 'Contacting EZVIZ EU…';
-  sessionToken = ''; cameras = []; $('camera').replaceChildren(new Option('Enter device manually', '')); $('token').value = ''; $('url').value = ''; $('serial').value = ''; $('channel').value = '1'; $('verify').value = '';
+  sessionToken = ''; autoMode = false; autoExpiresAt = 0; cameras = []; $('camera').replaceChildren(new Option('Enter device manually', '')); $('token').value = ''; $('url').value = ''; $('serial').value = ''; $('channel').value = '1'; $('verify').value = '';
   try {
     const response = await fetch('/api/session', {method:'POST', headers:{'Content-Type':'application/json'}, cache:'no-store',
       body: JSON.stringify({appKey:$('appKey').value.trim(), appSecret:$('appSecret').value.trim()})});
@@ -40,13 +85,7 @@ $('login').addEventListener('submit', async event => {
       log('Open Platform sign-in failed', {code:result.code});
       return;
     }
-    sessionToken = result.accessToken;
-    cameras = Array.isArray(result.cameras) ? result.cameras : [];
-    for (const [i, camera] of cameras.entries()) $('camera').add(new Option(`${camera.name} — ${camera.serial} / ${camera.channel}${camera.online ? '' : ' (offline/unknown)'}`, String(i)));
-    if (cameras.length === 1) { $('camera').value = '0'; chooseCamera(); }
-    $('loginStatus').textContent = cameras.length ? `Signed in. ${cameras.length} camera channel(s) found.` : 'Signed in. No cameras listed; enter your authorized serial/channel manually.';
-    if (result.discoveryError) $('loginStatus').textContent += ' Discovery: ' + result.discoveryError;
-    log('Open Platform sign-in succeeded; camera count', cameras.length);
+    applySession(result,false);
   } catch { $('loginStatus').textContent = 'Cannot reach the local API server.'; log('Open Platform request failed'); }
   finally { $('appKey').value = ''; $('appSecret').value = ''; loginBusy = false; refresh(); }
 });
@@ -76,6 +115,7 @@ function status(message) { $('status').textContent = message; log(message); }
 function refresh() {
   $('connect').disabled = !!player || busy || loginBusy;
   $('loginButton').disabled = !!player || loginBusy || busy;
+  $('autoLogin').disabled = !!player || loginBusy || busy;
   for (const id of buttons) $(id).disabled = !player || busy;
 }
 function subscribe(p, Player, id) {
@@ -93,7 +133,7 @@ function subscribe(p, Player, id) {
     } catch { log(`Could not subscribe: ${name}`); }
   }
 }
-config.addEventListener('submit', event => {
+config.addEventListener('submit', async event => {
   event.preventDefault();
   if (player || busy || loginBusy) return;
   if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) {
@@ -101,6 +141,15 @@ config.addEventListener('submit', event => {
   }
   const Player = window.EZUIKit?.EZUIKitPlayer;
   if (!Player) { status('SDK missing. Restart with npm start and check the terminal.'); return; }
+  // An existing SDK player is never interrupted for token rotation.
+  // Refresh only before a new connection, while no player is active.
+  if (!$('token').value.trim() && autoMode && autoExpiresAt <= Date.now() + 60_000) {
+    busy = true; refresh();
+    try {
+      if (!await requestAutoSession()) { status('Automatic sign-in failed. Retry or sign in manually.'); return; }
+    } catch { status('Could not renew access token. Retry automatic sign-in.'); return; }
+    finally { busy = false; refresh(); }
+  }
   const token = $('token').value.trim() || sessionToken;
   let url = $('url').value.trim();
   try {
