@@ -26,11 +26,11 @@ test('discovery failure retains token for manual camera selection',async()=>{
   assert.equal(result.accessToken,'test-token');assert.equal(result.cameras.length,0);assert.match(result.discoveryError,/20002/);
 });
 test('HTTP server serves actual page, validates origins, calls API and does not return secret',async()=>{
-  const server=createServer({publicOrigin:'http://localhost:8080',port:8080,fetcher:async(url)=>url.endsWith('token/get')?auth:ok([cam])});
+  const server=createServer({port:0,fetcher:async(url)=>url.endsWith('token/get')?auth:ok([cam])});
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
   try {
     const base=`http://127.0.0.1:${server.address().port}`;
-    const headers={host:'localhost:8080',origin:'http://localhost:8080','content-type':'application/json'};
+    const headers={origin:base,'content-type':'application/json'};
     const page=await fetch(base,{headers});assert.equal(page.status,200);assert.match(await page.text(),/Sign in and find cameras/);
     const options={method:'POST',headers,body:JSON.stringify({appKey:'KEY',appSecret:'SECRET'})};
     const denied=await fetch(base+'/api/session',{...options,headers:{...headers,origin:'https://evil.invalid'}});assert.equal(denied.status,403);

@@ -18,10 +18,11 @@ async function readJson(req) {
   return JSON.parse(Buffer.concat(chunks).toString('utf8'));
 }
 function createServer({fetcher = fetch, publicOrigin = process.env.APP_ORIGIN || '', port = Number(process.env.PORT || 8080)} = {}) {
-  const allowedOrigins = new Set([`http://localhost:${port}`, `http://127.0.0.1:${port}`, ...(publicOrigin ? [new URL(publicOrigin).origin] : [])]);
-  const allowedHosts = new Set([...allowedOrigins].map(origin => new URL(origin).host));
   let inFlight = false;
   return http.createServer(async (req,res) => {
+    const actualPort = port || req.socket.localPort;
+    const allowedOrigins = new Set([`http://localhost:${actualPort}`, `http://127.0.0.1:${actualPort}`, ...(publicOrigin ? [new URL(publicOrigin).origin] : [])]);
+    const allowedHosts = new Set([...allowedOrigins].map(origin => new URL(origin).host));
     res.setHeader('X-Content-Type-Options','nosniff');
     res.setHeader('Referrer-Policy','no-referrer');
     res.setHeader('Cache-Control','no-store');

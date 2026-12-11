@@ -4,10 +4,10 @@ const vm = require('node:vm');
 const fs = require('node:fs');
 const path = require('node:path');
 const code = fs.readFileSync(path.join(__dirname, '../public/app.js'), 'utf8');
-function harness({ secure = true, sdk = true, rejectTalk = false } = {}) {
+function harness({ secure = true, sdk = true, rejectTalk = false, loginResult = null } = {}) {
   const nodes = {}, calls = [], events = {}, windowEvents = {};
   const node = id => nodes[id] ??= { value: '', textContent: '', disabled: false, clientWidth: 350,
-    handlers: {}, addEventListener(name, fn) { this.handlers[name] = fn; }, replaceChildren() { calls.push('clear video'); } };
+    handlers: {}, addEventListener(name, fn) { this.handlers[name] = fn; }, replaceChildren() { calls.push('clear video'); }, add(option) { (this.options ??= []).push(option); } };
   class Player {
     static EVENTS = { startTalk: 'talkStarted' };
     constructor(options) { calls.push(['constructor', options]); }
@@ -21,7 +21,7 @@ function harness({ secure = true, sdk = true, rejectTalk = false } = {}) {
   }
   const window = { isSecureContext: secure, EZUIKit: sdk ? { EZUIKitPlayer: Player } : undefined,
     addEventListener(name, fn) { windowEvents[name] = fn; } };
-  vm.runInNewContext(code, { window, document: { getElementById: node, baseURI: 'https://test.invalid/' }, navigator: { mediaDevices: { getUserMedia() {} } }, URL, Date });
+  vm.runInNewContext(code, { window, document: { getElementById: node, baseURI: 'https://test.invalid/' }, navigator: { mediaDevices: { getUserMedia() {} } }, URL, Date, Option: class { constructor(text,value) { this.text=text; this.value=value; } }, fetch: async (url,options) => { calls.push(['fetch',url,JSON.parse(options.body)]); return {ok:!!loginResult,json:async()=>loginResult || {error:'Authentication failed',code:10030}}; } });
   function connect() { node('token').value = 'SECRET TOKEN'; node('url').value = 'ezopen://SECRET@open.ezviz.com/SERIAL/1.live'; node('config').handlers.submit({preventDefault(){}}); }
   return {node, calls, events, connect, windowEvents, click: id => node(id).handlers.click()};
 }
@@ -53,4 +53,20 @@ test('disconnect stops talk, video, destroys player and ignores stale events', a
 test('SDK error callback keeps only safe diagnostic fields', () => {
   const h = harness(); h.connect(); h.calls[0][1].handleError({type:'handleRunTimeInfoError',data:{nErrorCode:5,token:'SECRET TOKEN'}});
   assert.match(h.node('log').textContent, /nErrorCode=5/); assert.doesNotMatch(h.node('log').textContent, /SECRET/);
+});
+
+test('sign in discovers HP7, builds EU live URL and invokes real SDK interface', async () => {
+  const h = harness({loginResult:{accessToken:'token-from-api',cameras:[{name:'Door',serial:'HP7TEST',channel:1,encrypted:true,online:true}]}});
+  h.node('appKey').value='KEY'; h.node('appSecret').value='SECRET';
+  await h.node('login').handlers.submit({preventDefault(){}});
+  assert.equal(h.node('appSecret').value,'');
+  assert.equal(h.node('serial').value,'HP7TEST');
+  h.node('verify').value='ABCDEF';
+  h.node('config').handlers.submit({preventDefault(){}});
+  const opts=h.calls.find(c=>Array.isArray(c)&&c[0]==='constructor')[1];
+  assert.equal(opts.url,'ezopen://ABCDEF@open.ezviz.com/HP7TEST/1.live');
+  assert.equal(opts.accessToken,'token-from-api');
+  assert.equal(h.node('verify').value,'');
+  h.click('startTalk'); await tick(); assert.ok(h.calls.includes('startTalk'));
+  assert.doesNotMatch(h.node('log').textContent,/SECRET|ABCDEF|token-from-api/);
 });
