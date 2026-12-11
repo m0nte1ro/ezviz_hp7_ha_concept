@@ -10,6 +10,7 @@ let loginBusy = false;
 let sessionToken = '';
 let autoMode = false;
 let autoExpiresAt = 0;
+let diagnosticsBusy = false;
 function buildLiveUrl(serial, channel, verify) {
   if (!/^[A-Za-z0-9-]{1,50}$/.test(serial) || !Number.isInteger(channel) || channel < 1 || channel > 256) throw new Error('Invalid serial or channel');
   return `ezopen://${verify ? encodeURIComponent(verify) + '@' : ''}open.ezviz.com/${serial}/${channel}.live`;
@@ -122,6 +123,7 @@ function refresh() {
   $('connect').disabled = !!player || busy || loginBusy;
   $('loginButton').disabled = !!player || loginBusy || busy;
   $('autoLogin').disabled = !!player || loginBusy || busy;
+  $('deviceDiagnostics').disabled = diagnosticsBusy || loginBusy;
   for (const id of buttons) $(id).disabled = !player || busy;
 }
 function subscribe(p, Player, id) {
@@ -205,6 +207,24 @@ async function disconnect() {
 }
 for (const [id, method] of Object.entries({ play: 'play', sound: 'openSound', startTalk: 'startTalk', stopTalk: 'stopTalk' })) $(id).addEventListener('click', () => action(method));
 $('disconnect').addEventListener('click', disconnect);
+$('deviceDiagnostics').addEventListener('click', async () => {
+  if (diagnosticsBusy || loginBusy) return;
+  const token = $('token').value.trim() || sessionToken;
+  const deviceSerial = $('serial').value.trim();
+  const channelNo = Number($('channel').value);
+  if (!token || !deviceSerial || !Number.isInteger(channelNo) || channelNo < 0 || channelNo > 65535) {
+    $('deviceReport').textContent = 'Sign in and enter the device serial and channel first.'; return;
+  }
+  diagnosticsBusy = true; refresh();
+  $('deviceReport').textContent = 'Querying official EU device and channel APIs…';
+  try {
+    const response = await fetch('/api/diagnostics', {method:'POST', headers:{'Content-Type':'application/json'},
+      cache:'no-store',body:JSON.stringify({accessToken:token,deviceSerial,channelNo})});
+    if (!response.ok) { $('deviceReport').textContent = 'Diagnostics request failed (HTTP ' + response.status + ').'; return; }
+    $('deviceReport').textContent = JSON.stringify(await response.json(),null,2);
+  } catch { $('deviceReport').textContent = 'Could not complete device diagnostics.'; }
+  finally { diagnosticsBusy = false; refresh(); }
+});
 $('clear').addEventListener('click', () => { $('log').textContent = ''; });
 window.addEventListener('pagehide', () => {
   const old = player; player = null; ++generation; busy = false;

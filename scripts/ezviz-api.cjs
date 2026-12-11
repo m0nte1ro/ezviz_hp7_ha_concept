@@ -38,4 +38,65 @@ async function openSession({appKey, appSecret}, fetcher = fetch) {
   } catch (error) { discoveryError = error instanceof ApiError ? error.message : 'Camera discovery failed'; }
   return {accessToken, expiresAt:auth.data?.expireTime, cameras, discoveryError};
 }
-module.exports = {openSession, ApiError};
+// Read-only probes. Return a fixed schema, never upstream response text, URLs,
+// credentials, device names, serial numbers or arbitrary fields.
+async function diagnoseDevice({accessToken, deviceSerial, channelNo}, fetcher = fetch) {
+  async function probe(endpoint, fields, paginated) {
+    const report = {endpoint, httpStatus:null, apiCode:null, records:0, selectedDeviceRecords:0,
+      channels:[], invalidChannelRecords:0, selectedChannelFound:false, pages:0, complete:false};
+    const channels = new Set();
+    for (let page = 0; page < (paginated ? 5 : 1); page++) {
+      let response, body;
+      try {
+        response = await fetcher(API + endpoint, {method:'POST',
+          headers:{'Content-Type':'application/x-www-form-urlencoded'},
+          body:new URLSearchParams({accessToken, ...fields, ...(paginated ? {pageStart:String(page),pageSize:'50'} : {})}),
+          redirect:'error', signal:AbortSignal.timeout(15000)});
+        report.httpStatus = Number.isInteger(response.status) ? response.status : null;
+        body = await response.json();
+      } catch {
+        report.result = response ? 'invalid-response' : 'network-error';
+        break;
+      }
+      const code = String(body?.code ?? body?.meta?.code ?? '');
+      report.apiCode = /^\d{1,8}$/.test(code) ? Number(code) : null;
+      if (!response.ok || report.apiCode !== 200) { report.result = 'api-error'; break; }
+      if (!Array.isArray(body.data)) {
+        report.result = 'unexpected-data-shape';
+        report.dataShape = body.data === null ? 'null' : typeof body.data;
+        break;
+      }
+      report.pages++;
+      report.records += body.data.length;
+      for (const item of body.data) {
+        if (!item || typeof item !== 'object') continue;
+        const selected = String(item.deviceSerial ?? '') === deviceSerial;
+        if (!selected && endpoint !== 'device/camera/list') continue;
+        // A per-device response can omit its serial; do not attribute an explicit
+        // different device to the selected one.
+        if (!selected && item.deviceSerial != null) continue;
+        report.selectedDeviceRecords++;
+        if (endpoint === 'device/list') continue;
+        const n = Number(item.channelNo);
+        if (item.channelNo == null || item.channelNo === '' || !Number.isInteger(n) || n < 0 || n > 65535) {
+          report.invalidChannelRecords++; continue;
+        }
+        channels.add(n);
+      }
+      const total = body.page?.total;
+      if (!paginated || body.data.length < 50 || (total != null && Number.isFinite(Number(total)) && (page+1)*50 >= Number(total))) {
+        report.complete = true; break;
+      }
+    }
+    report.channels = [...channels].sort((a,b)=>a-b);
+    report.selectedChannelFound = channels.has(channelNo);
+    report.result ??= report.complete ? 'ok' : 'partial';
+    return report;
+  }
+  return {requestedChannel:channelNo, probes:await Promise.all([
+    probe('device/list',{},true),
+    probe('camera/list',{},true),
+    probe('device/camera/list',{deviceSerial},false)
+  ])};
+}
+module.exports = {openSession, ApiError, diagnoseDevice};

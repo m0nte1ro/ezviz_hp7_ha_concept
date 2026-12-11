@@ -4,7 +4,7 @@ const vm = require('node:vm');
 const fs = require('node:fs');
 const path = require('node:path');
 const code = fs.readFileSync(path.join(__dirname, '../public/app.js'), 'utf8');
-function harness({ secure = true, sdk = true, rejectTalk = false, loginResult = null, autoResult = null } = {}) {
+function harness({ secure = true, sdk = true, rejectTalk = false, loginResult = null, autoResult = null, diagnosticResult = null } = {}) {
   const nodes = {}, calls = [], events = {}, windowEvents = {};
   const node = id => nodes[id] ??= { value: '', textContent: '', disabled: false, clientWidth: 350,
     handlers: {}, addEventListener(name, fn) { this.handlers[name] = fn; }, replaceChildren() { calls.push('clear video'); }, add(option) { (this.options ??= []).push(option); } };
@@ -21,7 +21,7 @@ function harness({ secure = true, sdk = true, rejectTalk = false, loginResult = 
   }
   const window = { isSecureContext: secure, EZUIKit: sdk ? { EZUIKitPlayer: Player } : undefined,
     addEventListener(name, fn) { windowEvents[name] = fn; } };
-  vm.runInNewContext(code, { window, document: { getElementById: node, baseURI: 'https://test.invalid/' }, navigator: { mediaDevices: { getUserMedia() {} } }, URL, Date, Option: class { constructor(text,value) { this.text=text; this.value=value; } }, fetch: async (url,options) => { calls.push(['fetch',url,JSON.parse(options.body)]); if(url==='/api/session/auto') return {ok:true,json:async()=>typeof autoResult==='function'?autoResult():autoResult||{configured:false}}; return {ok:!!loginResult,json:async()=>loginResult || {error:'Authentication failed',code:10030}}; } });
+  vm.runInNewContext(code, { window, document: { getElementById: node, baseURI: 'https://test.invalid/' }, navigator: { mediaDevices: { getUserMedia() {} } }, URL, Date, Option: class { constructor(text,value) { this.text=text; this.value=value; } }, fetch: async (url,options) => { calls.push(['fetch',url,JSON.parse(options.body)]); if(url==='/api/diagnostics') return {ok:true,json:async()=>diagnosticResult}; if(url==='/api/session/auto') return {ok:true,json:async()=>typeof autoResult==='function'?autoResult():autoResult||{configured:false}}; return {ok:!!loginResult,json:async()=>loginResult || {error:'Authentication failed',code:10030}}; } });
   function connect() { node('token').value = 'SECRET TOKEN'; node('url').value = 'ezopen://SECRET@open.ezviz.com/SERIAL/1.live'; node('config').handlers.submit({preventDefault(){}}); }
   return {node, calls, events, connect, windowEvents, click: id => node(id).handlers.click()};
 }
@@ -105,4 +105,15 @@ test('account sign-in is distinct from live video connection',async()=>{
   assert.match(h.node('loginStatus').textContent,/Signed in automatically/);
   h.connect();assert.match(h.node('status').textContent,/Player created/);
   h.events.firstFrameDisplay();assert.equal(h.node('status').textContent,'Live video connected');
+});
+
+test('device diagnostics uses signed-in token and displays only returned report',async()=>{
+  const report={requestedChannel:1,probes:[{endpoint:'device/list',records:1,selectedDeviceRecords:1}]};
+  const h=harness({autoResult:{configured:true,accessToken:'private-token',expiresAt:Date.now()+3600000,cameras:[]},diagnosticResult:report});
+  await h.windowEvents.load();h.node('serial').value='HP7TEST';h.node('channel').value='1';
+  await h.click('deviceDiagnostics');
+  const request=h.calls.find(x=>Array.isArray(x)&&x[1]==='/api/diagnostics');
+  assert.deepEqual(request[2],{accessToken:'private-token',deviceSerial:'HP7TEST',channelNo:1});
+  assert.deepEqual(JSON.parse(h.node('deviceReport').textContent),report);
+  assert.doesNotMatch(h.node('deviceReport').textContent,/private-token|HP7TEST/);
 });
