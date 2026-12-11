@@ -28,6 +28,7 @@ function chooseCamera() {
 $('camera').addEventListener('change', chooseCamera);
 function applySession(result, automatic) {
   sessionToken = result.accessToken;
+  $('manualLogin').open = false;
   autoMode = automatic;
   autoExpiresAt = automatic ? Number(result.expiresAt) || 0 : 0;
   const previousSerial = $('serial').value;
@@ -47,24 +48,28 @@ async function requestAutoSession() {
   const response = await fetch('/api/session/auto', {method:'POST', headers:{'Content-Type':'application/json'}, cache:'no-store',body:'{}'});
   const result = await response.json();
   if (!response.ok) {
+    $('manualLogin').open = true;
     log('Automatic sign-in failed', {code:result.code});
     $('loginStatus').textContent = 'Automatic sign-in failed: ' + (result.error || 'Unknown error');
     return false;
   }
   if (!result.configured) {
+    $('manualLogin').open = true;
     $('loginStatus').textContent = 'No server credentials configured. Sign in manually or set .env.';
     return false;
   }
-  if (!result.accessToken) { $('loginStatus').textContent = 'Automatic sign-in returned no token.'; return false; }
+  if (!result.accessToken) { $('manualLogin').open = true; $('loginStatus').textContent = 'Automatic sign-in returned no token.'; return false; }
   applySession(result,true);
   return true;
 }
 async function autoLogin() {
-  if (loginBusy || busy || player || !window.isSecureContext) return;
+  if (loginBusy || busy || player) return;
+  if (!window.isSecureContext) { $('manualLogin').open = true; $('loginStatus').textContent = 'Use localhost or HTTPS before signing in.'; return; }
+  $('manualLogin').open = false;
   loginBusy = true; refresh();
   $('loginStatus').textContent = 'Signing in automatically…';
   try { await requestAutoSession(); }
-  catch { $('loginStatus').textContent = 'Cannot reach the local API server. Retry automatic sign-in.'; }
+  catch { $('manualLogin').open = true; $('loginStatus').textContent = 'Cannot reach the local API server. Retry automatic sign-in.'; }
   finally { loginBusy = false; refresh(); }
 }
 $('autoLogin').addEventListener('click', autoLogin);
@@ -81,12 +86,13 @@ $('login').addEventListener('submit', async event => {
       body: JSON.stringify({appKey:$('appKey').value.trim(), appSecret:$('appSecret').value.trim()})});
     const result = await response.json();
     if (!response.ok || !result.accessToken) {
+      $('manualLogin').open = true;
       $('loginStatus').textContent = 'Sign-in failed: ' + (result.error || 'Unknown error');
       log('Open Platform sign-in failed', {code:result.code});
       return;
     }
     applySession(result,false);
-  } catch { $('loginStatus').textContent = 'Cannot reach the local API server.'; log('Open Platform request failed'); }
+  } catch { $('manualLogin').open = true; $('loginStatus').textContent = 'Cannot reach the local API server.'; log('Open Platform request failed'); }
   finally { $('appKey').value = ''; $('appSecret').value = ''; loginBusy = false; refresh(); }
 });
 
@@ -124,6 +130,7 @@ function subscribe(p, Player, id) {
     const cb = value => {
       if (id !== generation) return;
       log(`SDK event: ${name}`, value);
+      if (name === 'firstFrameDisplay') $('status').textContent = 'Live video connected';
       if (name === 'startTalk') $('status').textContent = 'SDK reports talk started — verify at the doorbell';
       if (name === 'stopTalk') $('status').textContent = 'SDK reports talk stopped';
     };
