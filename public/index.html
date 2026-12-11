@@ -19,18 +19,23 @@
 <body>
   <h1>HP7 talkback test</h1>
   <p>EU Open Platform SDK. Use a private HTTPS page or localhost. This test uses EZVIZ cloud, not Home Assistant or CPD7.</p>
-  <form id="login" method="post" autocomplete="off">
-    <h2>1. Sign in to EZVIZ Open Platform (EU)</h2>
+  <section aria-labelledby="accountHeading">
+    <h2 id="accountHeading">1. EZVIZ account (EU)</h2>
+    <p id="loginStatus" role="status">Checking server credentials…</p>
+    <details id="manualLogin" open>
+      <summary>Manual sign-in (fallback)</summary>
+      <form id="login" method="post" autocomplete="off">
     <p>Get your AppKey and AppSecret from the <a href="https://ieuopen.ezviz.com/console/home.html" target="_blank" rel="noopener noreferrer">EU developer console</a>. These are not your EZVIZ app email/password.</p>
-    <p>Set server credentials in .env to sign in automatically. Manual login below is optional.</p>
+    <p>Use this only if automatic sign-in is unavailable or you want to use another account.</p>
     <label for="appKey">AppKey</label>
     <input id="appKey" type="password" required autocomplete="off">
     <label for="appSecret">AppSecret</label>
     <input id="appSecret" type="password" required autocomplete="off">
     <button id="loginButton" type="submit">Sign in and find cameras</button>
-    <button id="autoLogin" type="button">Retry automatic sign-in</button>
-    <p id="loginStatus" role="status">Checking server credentials…</p>
-  </form>
+      </form>
+      <button id="autoLogin" type="button">Retry automatic sign-in</button>
+    </details>
+  </section>
   <form id="config" method="post" autocomplete="off">
     <h2>2. Connect to your HP7</h2>
     <label for="camera">Discovered camera</label>

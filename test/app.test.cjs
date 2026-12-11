@@ -60,6 +60,7 @@ test('sign in discovers HP7, builds EU live URL and invokes real SDK interface',
   h.node('appKey').value='KEY'; h.node('appSecret').value='SECRET';
   await h.node('login').handlers.submit({preventDefault(){}});
   assert.equal(h.node('appSecret').value,'');
+  assert.equal(h.node('manualLogin').open,false);
   assert.equal(h.node('serial').value,'HP7TEST');
   h.node('verify').value='ABCDEF';
   h.node('config').handlers.submit({preventDefault(){}});
@@ -75,6 +76,7 @@ test('page load automatically signs in, chooses single camera, and sends no cred
   const h=harness({autoResult:{configured:true,accessToken:'auto-token',expiresAt:Date.now()+3600000,cameras:[{name:'Door',serial:'HP7TEST',channel:1,encrypted:true,online:true}]}});
   await h.windowEvents.load();
   assert.match(h.node('loginStatus').textContent,/Signed in automatically/);
+  assert.equal(h.node('manualLogin').open,false);
   assert.equal(h.node('serial').value,'HP7TEST');
   assert.deepEqual(h.calls.find(x=>Array.isArray(x)&&x[0]==='fetch'),['fetch','/api/session/auto',{}]);
   h.node('verify').value='ABCDEF';
@@ -93,5 +95,14 @@ test('expired automatic token renewed before connect without losing verification
 test('unconfigured auto login falls back to manual without blocking controls',async()=>{
   const h=harness();await h.windowEvents.load();
   assert.match(h.node('loginStatus').textContent,/No server credentials/);
+  assert.equal(h.node('manualLogin').open,true);
   assert.equal(h.node('loginButton').disabled,false);
+});
+
+test('account sign-in is distinct from live video connection',async()=>{
+  const h=harness({autoResult:{configured:true,accessToken:'token',expiresAt:Date.now()+3600000,cameras:[]}});
+  await h.windowEvents.load();
+  assert.match(h.node('loginStatus').textContent,/Signed in automatically/);
+  h.connect();assert.match(h.node('status').textContent,/Player created/);
+  h.events.firstFrameDisplay();assert.equal(h.node('status').textContent,'Live video connected');
 });
